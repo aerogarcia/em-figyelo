@@ -7,7 +7,9 @@ on:
     - cron: "7,37 * * * *"      # félóránként (nem egész órakor: akkor zsúfolt a GitHub)
   workflow_dispatch: {}           # kézi indítás: Actions → EM-figyelő → Run workflow
 permissions:
-  actions: write                  # a keepalive-hoz (60 nap tétlenség után a GitHub kikapcsolná az ütemezést)
+  contents: read
+# Megjegyzés: nyilvános repóban 60 nap változatlanság után a GitHub szünetelteti az ütemezést – előtte e-mailt küld,
+# újraindítás: Actions → EM-figyelő → Enable workflow.
 jobs:
   ellenorzes:
     runs-on: ubuntu-latest
@@ -36,8 +38,3 @@ jobs:
             if timeout 10 bash -c "</dev/tcp/mail.euphonicmoments.com/$p" 2>/dev/null; then echo "✅ mail port $p"; else echo "::error::❌ mail port $p zárva"; hiba=1; fi
           done
           exit $hiba
-      - name: Ütemezés életben tartása
-        if: always()
-        uses: gautamkrishnar/keepalive-workflow@v2
-        with:
-          use_api: true
