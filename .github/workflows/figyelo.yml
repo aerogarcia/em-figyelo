@@ -1,0 +1,43 @@
+# EM-figyelő – félóránként ellenőrzi, hogy élnek-e az Euphonic Moments szolgáltatásai (2026-11-30, Claude Code)
+# Ha bármelyik leáll, a futás piros lesz → a GitHub e-mailt küld a repó tulajdonosának.
+# Kívülről figyel (GitHub szerverei), így akkor is szól, ha a VPS vagy a Mac (Hermes-bot) leállt.
+name: EM-figyelő
+on:
+  schedule:
+    - cron: "7,37 * * * *"      # félóránként (nem egész órakor: akkor zsúfolt a GitHub)
+  workflow_dispatch: {}           # kézi indítás: Actions → EM-figyelő → Run workflow
+permissions:
+  actions: write                  # a keepalive-hoz (60 nap tétlenség után a GitHub kikapcsolná az ütemezést)
+jobs:
+  ellenorzes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Weboldalak és szolgáltatások
+        run: |
+          hiba=0
+          nez() {  # név, URL, elvárt szöveg (opcionális)
+            kod=$(curl -s -o /tmp/valasz -w "%{http_code}" -L --max-time 20 -A "EM-figyelo" "$2") || kod=000
+            if [ "$kod" -ge 200 ] && [ "$kod" -lt 400 ] && { [ -z "${3:-}" ] || grep -q "$3" /tmp/valasz; }; then
+              echo "✅ $1 ($kod)"
+            else
+              echo "::error::❌ $1 nem válaszol rendesen ($kod) – $2"; hiba=1
+            fi
+          }
+          nez "Weboldal"            https://euphonicmoments.com/
+          nez "Rádió – most szól"   https://radio.euphonicmoments.com/api/nowplaying/euphonic-moments '"is_online":true'
+          nez "Felhő (copyparty)"   https://cloud.euphonicmoments.com/
+          nez "Statisztika (Umami)" https://stats.euphonicmoments.com/script.js
+          # rádió-stream: 3 másodpercnyi adat jön-e
+          b=$(curl -s --max-time 3 https://radio.euphonicmoments.com/listen/euphonic-moments/Euphonicmoments_radio128kbps.mp3 | wc -c || true)
+          if [ "$b" -gt 10000 ]; then echo "✅ Rádió-stream (${b} bájt / 3 mp)"; else echo "::error::❌ Rádió-stream nem jön (${b} bájt)"; hiba=1; fi
+          # levelezés portjai (SMTP küldés, IMAP)
+          for p in 465 587 993; do
+            if timeout 10 bash -c "</dev/tcp/mail.euphonicmoments.com/$p" 2>/dev/null; then echo "✅ mail port $p"; else echo "::error::❌ mail port $p zárva"; hiba=1; fi
+          done
+          exit $hiba
+      - name: Ütemezés életben tartása
+        if: always()
+        uses: gautamkrishnar/keepalive-workflow@v2
+        with:
+          use_api: true
